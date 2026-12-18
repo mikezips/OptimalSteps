@@ -1,6 +1,6 @@
 # Optimal Stepsize for Diffusion Sampling(OSS)
 
-[![arXiv](https://img.shields.io/badge/arXiv%20paper-2503.18948-b31b1b.svg)](https://arxiv.org/abs/2503.21774)&nbsp;
+[![arXiv](https://img.shields.io/badge/arXiv%20paper-2503.21774-b31b1b.svg)](https://arxiv.org/abs/2503.21774)&nbsp;
 
 Official PyTorch implementation for our paper **[Optimal Stepsize for Diffusion Sampling](https://arxiv.org/abs/2503.21774)**, a plug-and-play algorithm to search the optimal sampling stepsize in diffusion sampling.
 
@@ -40,8 +40,8 @@ Prepare the environment for the target model you want to use, such as [DiT](http
 
 ### Step 1: Clone the repository
 ```bash
-git clone https://github.com/bebebe666/OSS.git
-cd OSS
+git clone https://github.com/bebebe666/OptimalSteps.git
+cd OptimalSteps
 ```
 
 ### Step 2: Run inference
@@ -57,24 +57,27 @@ bash scripts/wan.sh
 
 ```
 
-## :airplane: Appling for other models
+## :airplane: Applying to other models
 ### Model-Preparing
-Before using our algorithm, you need to wrap your diffusion model to a unified format, this should satisfies:
+Before using our algorithm, you need to wrap your diffusion model to a unified format, this should satisfy:
 - The output of the model should be the v-pred same as the Flow Matching.
 - The sampling trajectory should be straight, follows $x_j = x_i + v(t_j - t_i)$.
 
-You can refer to examples we gave in the `model_wrap.py`.
+You can refer to examples we gave in the `model_wrap.py`. Concretely, the wrapper needs:
+- `fm_steps`: a 1-D sequence of flow-matching times for the teacher steps, where index `0` is the clean sample (t=0) and the last index is pure noise;
+- `__call__(x, t, context, model_kwargs)`: returns the velocity for the integer teacher-step indices `t`.
 
 ### Searching
 We provide the searching functions as follows:
 ```
 oss_steps = search_OSS(model, z, search_batch, context, device, teacher_steps=10, student_steps=5, model_kwargs=model_kwargs)
 ```
+`search_OSS` (and the vectorised `search_OSS_batch`) return one schedule per searched sample, so take `oss_steps[0]`, or combine several with `cal_medium(oss_steps)`. A schedule is a list of teacher-step indices in increasing order, ending at the noisiest step used.
  - the `z` is the input noise;
  - the `search_batch` is the number of images you want to search;
  - the `context` is the class embedding in class conditional image generation and prompt embedding in text-to-image generation.
 
-We provide the function `search_OSS_video` for video generation model searching, which supports the selection of frame and channel. As default, `cost_type="all"` and `channel_type="all"` means using all the frames and channels for cost calculation. You can pass any number (remember not greater than the total) as a string format like `"4"` to use part of them.
+We provide the function `search_OSS_video` for video generation model searching. It returns a single schedule (for the first sample) and supports the selection of frame and channel. `frame_type` and `channel_type` choose which frames and channels the cost is computed on: `"all"` uses all of them, and a number passed as a string, like `"4"`, uses that many (it must not exceed the total). The defaults are `frame_type="6"` and `channel_type="4"`; set `random_channel=True` to pick the channels at random for each step.
 
 
 
@@ -82,6 +85,23 @@ We provide the function `search_OSS_video` for video generation model searching,
 After getting the `oss_steps`, you can pass it to the inference function to get the sampling results.
 ```
 samples = infer_OSS(oss_steps, model, z, context, device, model_kwargs=model_kwargs)
+```
+
+
+### Using a searched schedule in ComfyUI
+ComfyUI's built-in `OptimalStepsScheduler` node ships presets for FLUX and Wan. For another flow-matching model, search a schedule with this repo, then turn it into sigmas:
+```
+from OSS import oss_steps_to_sigmas
+sigmas = oss_steps_to_sigmas(oss_steps, model.fm_steps)  # e.g. [1.0, 0.94, ..., 0.0]
+```
+The result is a descending list ending in `0.0`, which you can feed to any sampler that takes custom sigmas (a `SIGMAS` input in ComfyUI).
+
+
+## :test_tube: Tests
+The core search and inference code has CPU-only tests that use a small toy flow model, so no checkpoints or GPU are needed:
+```bash
+pip install -r requirements.txt pytest
+python -m pytest tests
 ```
 
 

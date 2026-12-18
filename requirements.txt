@@ -1,0 +1,4 @@
+# Core OSS search/inference (OSS/). Each example in examples/ also needs the
+# environment of its target model (DiT, FLUX/diffusers, Open-Sora or Wan2.1).
+torch
+numpy
